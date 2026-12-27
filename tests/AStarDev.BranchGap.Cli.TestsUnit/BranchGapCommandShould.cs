@@ -310,6 +310,21 @@ public class BranchGapCommandShould
         output.ShouldNotContain("Other");
     }
 
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    public async Task follow_dot_segments_in_a_wildcard_path(string segment)
+    {
+        var dir = await TempDir(("r.xml", Cobertura("Foo", """<line number="1" branch="True" condition-coverage="50% (1/2)" />""")));
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        var start = segment == ".." ? Path.Combine(dir, "sub") : dir;
+
+        var (exit, output, _) = await Run(Path.Combine(start, segment, "**", "*.xml"));
+
+        exit.ShouldBe(BranchGapCommand.Success);
+        output.ShouldContain("Foo");
+    }
+
     [Fact]
     public async Task ignore_branch_counts_that_overflow_instead_of_crashing()
     {

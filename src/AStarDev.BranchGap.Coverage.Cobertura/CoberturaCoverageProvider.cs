@@ -31,23 +31,8 @@ public sealed partial class CoberturaCoverageProvider : ICoverageProvider
             BranchLines: lines);
     }
 
-    /// <summary>Rolls nested and compiler-generated types (<c>Foo/Bar</c>, <c>Foo.&lt;&gt;c</c>, <c>Foo.&lt;M&gt;d__1</c>) up into the declaring type; names with no declaring type (<c>&lt;Module&gt;</c>) become empty.</summary>
-    internal static string ParentTypeName(string name)
-    {
-        var slash = name.IndexOf('/', StringComparison.Ordinal);
-        if (slash >= 0)
-        {
-            return name[..slash];
-        }
-
-        var generated = name.IndexOf(".<", StringComparison.Ordinal);
-        if (generated >= 0)
-        {
-            return name[..generated];
-        }
-
-        return name.StartsWith('<') ? string.Empty : name;
-    }
+    /// <summary>Rolls nested and compiler-generated types (<c>Foo/Bar</c>, <c>Foo.&lt;&gt;c</c>, <c>Foo.&lt;M&gt;d__1</c>) up into the declaring type and drops type arguments (<c>Foo&lt;T&gt;</c>), so types that differ only in arity share one entry; names with no declaring type (<c>&lt;Module&gt;</c>) become empty.</summary>
+    internal static string ParentTypeName(string name) => name.Split('/', '<')[0].TrimEnd('.');
 
     private static List<BranchLine> GetBranchLines(XElement classElement, string sourceFile) =>
         [.. classElement

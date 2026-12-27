@@ -104,6 +104,16 @@ public class ProgramShould
     }
 
     [Fact]
+    public async Task roll_generic_classes_and_their_generated_types_into_one_class_without_type_arguments()
+    {
+        var analysis = await provider.LoadAsync(TestFile.GetPath("GenericClasses.xml"), TestContext.Current.CancellationToken);
+
+        analysis.Classes.Select(c => c.FullyQualifiedName).ShouldBe(["Glob", "My.Repo", "My.Repo.Inner"]);
+        analysis.Classes.Single(c => c.FullyQualifiedName == "My.Repo").BranchCoverage.ShouldBe(new BranchCoverage(4, 8));
+        CoverageRankingService.Rank(analysis.Classes).Count.ShouldBe(3);
+    }
+
+    [Fact]
     public async Task count_a_branch_line_once_when_the_class_repeats_it_under_a_method()
     {
         var analysis = await provider.LoadAsync(TestFile.GetPath("NestedClasses.xml"), TestContext.Current.CancellationToken);

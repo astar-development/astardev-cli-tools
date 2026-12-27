@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<coverage version="1.9">
+  <packages>
+    <package name="My.Assembly">
+      <classes>
+        <class name="My.Repo&lt;T&gt;" filename="Repo.cs">
+          <lines>
+            <line number="6" hits="1" branch="True" condition-coverage="50% (1/2)" />
+          </lines>
+        </class>
+        <class name="My.Repo.&lt;&gt;c__DisplayClass3_0&lt;T&gt;" filename="Repo.cs">
+          <lines>
+            <line number="9" hits="1" branch="True" condition-coverage="50% (1/2)" />
+          </lines>
+        </class>
+        <class name="My.Repo.&lt;GenAsync&gt;d__2&lt;T, U&gt;" filename="Repo.cs">
+          <lines>
+            <line number="8" hits="1" branch="True" condition-coverage="50% (1/2)" />
+          </lines>
+        </class>
+        <class name="My.Repo.&lt;Get&gt;d__0" filename="Repo.cs">
+          <lines>
+            <line number="16" hits="1" branch="True" condition-coverage="50% (1/2)" />
+          </lines>
+        </class>
+        <class name="My.Repo.Inner&lt;T&gt;" filename="Repo.cs">
+          <lines>
+            <line number="12" hits="1" branch="True" condition-coverage="50% (1/2)" />
+          </lines>
+        </class>
+        <class name="Glob&lt;T&gt;" filename="Repo.cs">
+          <lines>
+            <line number="19" hits="1" branch="True" condition-coverage="50% (1/2)" />
+          </lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>
