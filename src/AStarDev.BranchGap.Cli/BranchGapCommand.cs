@@ -31,7 +31,10 @@ public static class BranchGapCommand
 
         var since = new Option<string?>("--since") { Description = "Report and gate only lines added or changed since the merge base with this git ref. Needs --source-root inside a git repository." };
 
-        var root = new RootCommand("Lists the classes with the most untaken branches.") { reports, top, exclude, format, failUnder, sourceRoot, level, since };
+        var baseline = new Option<string?>("--baseline") { Description = "Compare with a file written by --save-baseline. Exit with code 1 when untaken branches went up." };
+        var saveBaseline = new Option<string?>("--save-baseline") { Description = "Write the branch counts of every class to this file, for a later --baseline." };
+
+        var root = new RootCommand("Lists the classes with the most untaken branches.") { reports, top, exclude, format, failUnder, sourceRoot, level, since, baseline, saveBaseline };
         root.SetAction(async (parse, cancellationToken) =>
         {
             var requested = parse.GetValue(reports)!;
@@ -67,6 +70,15 @@ public static class BranchGapCommand
                     return BadInput;
                 }
 
+                var baselinePath = parse.GetValue(baseline);
+                var savePath = parse.GetValue(saveBaseline);
+                if (new[] { sinceRef, baselinePath, savePath }.Count(v => v is not null) > 1)
+                {
+                    await error.WriteLineAsync("Use only one of --since, --baseline and --save-baseline.");
+                    return BadInput;
+                }
+
+                var saved = baselinePath is null ? null : BaselineFile.Load(baselinePath);
                 var ranked = await new AnalyseCoverageUseCase(provider ?? new CoberturaCoverageProvider())
                     .ExecuteAsync(paths, [.. config.Exclude ?? [], .. parse.GetValue(exclude)!], cancellationToken);
                 if (source is not null && !BranchSiteService.HasSources(ranked.Classes, source.FullName))
@@ -81,11 +93,12 @@ public static class BranchGapCommand
                     ranked = (await GitChanges.LoadAsync(source!.FullName, sinceRef, cancellationToken)).Filter(ranked, source.FullName);
                 }
 
+                var comparison = saved is null ? null : BaselineComparison.Compare(saved, ranked.Classes);
                 var siteService = new BranchSiteService(locator ?? new RoslynBranchSiteLocator());
                 if (parse.GetValue(level) == ReportLevel.Method)
                 {
                     var members = siteService.RankMethods(ranked.Classes, source!.FullName);
-                    await output.WriteAsync(ReportFormatter.FormatMethods(parse.GetValue(format), [.. members.Take(parse.GetValue(top))], ranked.Overall, sinceRef));
+                    await output.WriteAsync(ReportFormatter.FormatMethods(parse.GetValue(format), [.. members.Take(parse.GetValue(top))], ranked.Overall, sinceRef, comparison, parse.GetValue(top)));
                 }
                 else
                 {
@@ -93,14 +106,15 @@ public static class BranchGapCommand
                     var sites = source is null
                         ? null
                         : shown.GroupBy(c => c.FullyQualifiedName).ToDictionary(g => g.Key, g => (IReadOnlyList<BranchSite>)[.. g.SelectMany(c => siteService.SitesFor(c, source.FullName)).Where(s => s.Uncovered > 0).OrderBy(s => s.Line)]);
-                    await output.WriteAsync(ReportFormatter.Format(parse.GetValue(format), shown, ranked.Overall, sites, sinceRef));
+                    await output.WriteAsync(ReportFormatter.Format(parse.GetValue(format), shown, ranked.Overall, sites, sinceRef, comparison, parse.GetValue(top)));
                 }
 
                 var threshold = parse.GetValue(failUnder) ?? config.FailUnder;
                 if (noBranchData)
                 {
-                    await error.WriteLineAsync("No branch data found in the report(s)" + (threshold is null ? "." : "; cannot apply --fail-under."));
-                    return threshold is null ? Success : BadInput;
+                    var blocked = threshold is not null ? "--fail-under" : baselinePath is not null ? "--baseline" : savePath is not null ? "--save-baseline" : null;
+                    await error.WriteLineAsync("No branch data found in the report(s)" + (blocked is null ? "." : $"; cannot apply {blocked}."));
+                    return blocked is null ? Success : BadInput;
                 }
 
                 if (ranked.Overall.Total == 0)
@@ -109,13 +123,25 @@ public static class BranchGapCommand
                     return Success;
                 }
 
+                if (savePath is not null)
+                {
+                    BaselineFile.Save(savePath, ranked.Classes);
+                }
+
+                var exitCode = Success;
+                if (comparison is { IsWorse: true })
+                {
+                    await error.WriteLineAsync($"Untaken branches went up from {comparison.Before} to {comparison.Now}.");
+                    exitCode = BelowThreshold;
+                }
+
                 if (threshold is not null && ranked.Overall.Percentage < threshold)
                 {
                     await error.WriteLineAsync($"Branch coverage {ranked.Overall.Percentage:0.0}% is below the required {threshold}%.");
-                    return BelowThreshold;
+                    exitCode = BelowThreshold;
                 }
 
-                return Success;
+                return exitCode;
             }
             catch (InputException ex)
             {
@@ -129,7 +155,7 @@ public static class BranchGapCommand
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                await error.WriteLineAsync($"Cannot read input: {ex.Message}");
+                await error.WriteLineAsync($"Cannot read or write a file: {ex.Message}");
                 return BadInput;
             }
         });
