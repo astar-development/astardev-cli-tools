@@ -36,9 +36,26 @@ branchgap "../astar-dev-mono/TestResults/**/*.cobertura.xml"     # reports from 
 | `-f, --format table\|json\|markdown` | Output format (default `table`). |
 | `--fail-under <pct>` | Exit code `1` when overall branch coverage is below `pct`. |
 | `--source-root <dir>` | Folder with the sources named in the report. Paths from another machine are matched by their tail. Adds the member, construct and code line of each untaken branch (Roslyn). The sources must be the revision the report was built from, or lines will not line up. |
+| `--since <ref>` | Report and gate only branch lines added or changed since the merge base with this git ref, including uncommitted and new files. Needs `--source-root` inside a git repository. |
+| `--save-baseline <file>` | Write the branch counts of every class to a small JSON file. |
+| `--baseline <file>` | Compare with that file, list the classes that changed, and exit `1` when the total of untaken branches went up. |
 | `--level class\|method` | Rank classes (default) or members; `method` needs `--source-root`. |
 
-Exit codes: `0` ok, `1` below `--fail-under`, `2` bad input (missing report/source root, invalid or non-Cobertura XML, none of the reported sources under `--source-root`, no branch data for `--fail-under`), other non-zero for argument errors.
+Exit codes: `0` ok, `1` below `--fail-under` or worse than `--baseline`, `2` bad input (missing report/source root/baseline, invalid or non-Cobertura XML, none of the reported sources under `--source-root`, no branch data for `--fail-under`, `--since` that git cannot resolve), other non-zero for argument errors.
+
+### Shared settings: `branchgap.json`
+
+Options that are the same on every run can live in a `branchgap.json` in the folder you run the tool from:
+
+```json
+{
+  "exclude": ["CompiledAvaloniaXaml.*", "*.Migrations.*"],
+  "failUnder": 80,
+  "sourceRoot": "."
+}
+```
+
+Every key is optional. Command-line options win, except `--exclude`, which adds to the list. `sourceRoot` is relative to the file. Invalid JSON, unknown keys and invalid values exit `2`.
 
 ### CI example
 
@@ -46,6 +63,31 @@ Exit codes: `0` ok, `1` below `--fail-under`, `2` bad input (missing report/sour
 - run: dotnet test --coverage --coverage-output-format cobertura --results-directory TestResults
 - run: branchgap "TestResults/**/*.cobertura.xml" --source-root . --format markdown --fail-under 80 >> "$GITHUB_STEP_SUMMARY"
 ```
+
+To hold a pull request to a standard without judging old code, gate only what it changed. The checkout needs the full history:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- run: dotnet test --coverage --coverage-output-format cobertura --results-directory TestResults
+- run: branchgap "TestResults/**/*.cobertura.xml" --source-root . --since "origin/${{ github.base_ref }}" --fail-under 80
+```
+
+A change with no branches passes. An old line that loses its test is not reported, because the line itself did not change.
+
+### Baseline: no worse than today
+
+```bash
+branchgap "TestResults/**/*.cobertura.xml" --save-baseline branchgap.baseline.json   # once, then commit the file
+branchgap "TestResults/**/*.cobertura.xml" --baseline branchgap.baseline.json        # every build
+```
+
+The file is written only when you ask, so coverage cannot slip a little on each run. Save it again when coverage improves, when you accept a drop, or when you change the excludes. The comparison is per class, because line numbers move; a renamed class shows as one removed and one new.
+
+Only one of `--since`, `--baseline` and `--save-baseline` can be used at a time.
+
+`dotnet test` gives every report a new name. Empty `TestResults` before each run, or old reports are merged in and coverage looks better than it is.
 
 ## How it ranks
 

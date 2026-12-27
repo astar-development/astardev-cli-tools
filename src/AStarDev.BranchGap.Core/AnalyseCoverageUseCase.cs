@@ -16,8 +16,6 @@ public sealed class AnalyseCoverageUseCase(ICoverageProvider coverageProvider)
 
         var merged = CoverageMerger.Merge(loaded);
 
-        var ranked = CoverageRankingService.Rank(merged.Classes.Where(c => !excludePatterns.Any(p => GlobMatcher.IsMatch(p, c.FullyQualifiedName))));
-
-        return new RankedCoverage(ranked, new BranchCoverage(ranked.Sum(c => c.BranchCoverage.Covered), ranked.Sum(c => c.BranchCoverage.Total)));
+        return RankedCoverage.From(merged.Classes.Where(c => !excludePatterns.Any(p => GlobMatcher.IsMatch(p, c.FullyQualifiedName))));
     }
 }

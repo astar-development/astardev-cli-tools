@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Globalization;
 using AStarDev.BranchGap.Core.Models;
 
@@ -20,31 +21,88 @@ public enum ReportLevel
 
 public static class ReportFormatter
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> NoSites = new Dictionary<string, IReadOnlyList<BranchSite>>();
 
     /// <param name="sites">Untaken branch sites per class name; empty when no source root was given.</param>
-    public static string Format(OutputFormat format, IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>>? sites = null)
+    /// <param name="since">The git ref when the figures cover only lines changed since it.</param>
+    /// <param name="top">How many changed classes to list from <paramref name="baseline"/>.</param>
+    public static string Format(OutputFormat format, IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>>? sites = null, string? since = null, BaselineComparison? baseline = null, int top = int.MaxValue)
     {
         sites ??= NoSites;
         return format switch
         {
-            OutputFormat.Json => Json(rows, overall, sites),
-            OutputFormat.Markdown => Markdown(rows, overall, sites),
-            _ => Table(rows, overall, sites),
+            OutputFormat.Json => Json(rows, overall, sites, since, ToJson(baseline, top)),
+            OutputFormat.Markdown => Markdown(rows, overall, sites, since) + BaselineMarkdown(baseline, top),
+            _ => Table(rows, overall, sites, since) + BaselineTable(baseline, top),
         };
     }
 
-    public static string FormatMethods(OutputFormat format, IReadOnlyList<MethodGap> rows, BranchCoverage overall) => format switch
+    public static string FormatMethods(OutputFormat format, IReadOnlyList<MethodGap> rows, BranchCoverage overall, string? since = null, BaselineComparison? baseline = null, int top = int.MaxValue) => format switch
     {
-        OutputFormat.Json => MethodsJson(rows, overall),
-        OutputFormat.Markdown => MethodsMarkdown(rows, overall),
-        _ => MethodsTable(rows, overall),
+        OutputFormat.Json => MethodsJson(rows, overall, since, ToJson(baseline, top)),
+        OutputFormat.Markdown => MethodsMarkdown(rows, overall, since) + BaselineMarkdown(baseline, top),
+        _ => MethodsTable(rows, overall, since) + BaselineTable(baseline, top),
     };
 
-    private static string Summary(BranchCoverage overall) =>
-        $"Overall branch coverage: {overall.Percentage:0.0}% ({overall.Covered}/{overall.Total})";
+    private static string Summary(BranchCoverage overall, string? since) =>
+        $"{(since is null ? "Overall branch coverage" : $"Branch coverage of lines changed since {since}")}: {overall.Percentage:0.0}% ({overall.Covered}/{overall.Total})";
+
+    private static string BaselineSummary(BaselineComparison baseline) =>
+        $"Untaken branches compared with the baseline: {baseline.Before} before, {baseline.Now} now ({Signed(baseline.Now - baseline.Before)})";
+
+    private static string Signed(int change) => change.ToString("+0;-0;0", CultureInfo.InvariantCulture);
+
+    private static string BaselineTable(BaselineComparison? baseline, int top)
+    {
+        if (baseline is null)
+        {
+            return string.Empty;
+        }
+
+        var text = new StringBuilder().AppendLine().AppendLine(BaselineSummary(baseline));
+        if (baseline.Changes.Count > 0)
+        {
+            text.AppendLine($"{Math.Min(top, baseline.Changes.Count)} of {baseline.Changes.Count} changed classes:");
+            foreach (var change in baseline.Changes.Take(top))
+            {
+                text.AppendLine($"{Signed(change.Now - change.Before),7}  ({change.Before} to {change.Now})  {change.Name}");
+            }
+        }
+
+        return text.ToString();
+    }
+
+    private static string BaselineMarkdown(BaselineComparison? baseline, int top)
+    {
+        if (baseline is null)
+        {
+            return string.Empty;
+        }
+
+        var text = new StringBuilder().AppendLine().AppendLine($"**{BaselineSummary(baseline)}**");
+        if (baseline.Changes.Count > 0)
+        {
+            text.AppendLine().AppendLine($"| Class ({Math.Min(top, baseline.Changes.Count)} of {baseline.Changes.Count} changed) | Before | Now | Change |").AppendLine("|---|---:|---:|---:|");
+            foreach (var change in baseline.Changes.Take(top))
+            {
+                text.AppendLine($"| `{Cell(change.Name)}` | {change.Before} | {change.Now} | {Signed(change.Now - change.Before)} |");
+            }
+        }
+
+        return text.ToString();
+    }
+
+    private static object? ToJson(BaselineComparison? baseline, int top) => baseline is null
+        ? null
+        : new
+        {
+            untakenBefore = baseline.Before,
+            untakenNow = baseline.Now,
+            changedClasses = baseline.Changes.Count,
+            classes = baseline.Changes.Take(top).Select(c => new { name = c.Name, assembly = c.Assembly, before = c.Before, now = c.Now }),
+        };
 
     private static string SiteLine(BranchSite s) =>
         $"line {s.Line}: {s.Construct}, {s.Uncovered} of {s.Total} untaken: {s.Code}";
@@ -69,10 +127,10 @@ public static class ReportFormatter
 
     private static string Cell(string text) => text.Replace("|", "\\|", StringComparison.Ordinal);
 
-    private static string Table(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites)
+    private static string Table(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites, string? since)
     {
         var text = new StringBuilder();
-        text.AppendLine(Summary(overall));
+        text.AppendLine(Summary(overall, since));
         text.AppendLine($"Top {rows.Count} classes by most untaken branches:");
 
         var untakenWidth = Math.Max("Untaken".Length, rows.Count == 0 ? 0 : rows.Max(r => r.BranchCoverage.Uncovered.ToString(CultureInfo.InvariantCulture).Length));
@@ -101,10 +159,10 @@ public static class ReportFormatter
     private static string PadLeft(string text, int width) =>
         text.PadLeft(width);
 
-    private static string Markdown(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites)
+    private static string Markdown(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites, string? since)
     {
         var text = new StringBuilder();
-        text.AppendLine($"**{Summary(overall)}**");
+        text.AppendLine($"**{Summary(overall, since)}**");
         text.AppendLine();
         text.AppendLine("| Class | Untaken | Covered | Total | % |");
         text.AppendLine("|---|---:|---:|---:|---:|");
@@ -128,10 +186,12 @@ public static class ReportFormatter
 
     private static object ToJson(BranchSite s) => new { member = s.Member, line = s.Line, construct = s.Construct, untaken = s.Uncovered, total = s.Total, code = s.Code };
 
-    private static string Json(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites) =>
+    private static string Json(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites, string? since, object? baseline) =>
         JsonSerializer.Serialize(
             new
             {
+                since,
+                baseline,
                 overall = new { covered = overall.Covered, total = overall.Total, percentage = Math.Round(overall.Percentage, 1) },
                 classes = rows.Select(r => new
                 {
@@ -147,10 +207,10 @@ public static class ReportFormatter
             },
             JsonOptions) + Environment.NewLine;
 
-    private static string MethodsTable(IReadOnlyList<MethodGap> rows, BranchCoverage overall)
+    private static string MethodsTable(IReadOnlyList<MethodGap> rows, BranchCoverage overall, string? since)
     {
         var text = new StringBuilder();
-        text.AppendLine(Summary(overall));
+        text.AppendLine(Summary(overall, since));
         text.AppendLine($"Top {rows.Count} members by most untaken branches:");
 
         var untakenWidth = Math.Max("Untaken".Length, rows.Count == 0 ? 0 : rows.Max(r => r.Coverage.Uncovered.ToString(CultureInfo.InvariantCulture).Length));
@@ -170,10 +230,10 @@ public static class ReportFormatter
         return text.ToString();
     }
 
-    private static string MethodsMarkdown(IReadOnlyList<MethodGap> rows, BranchCoverage overall)
+    private static string MethodsMarkdown(IReadOnlyList<MethodGap> rows, BranchCoverage overall, string? since)
     {
         var text = new StringBuilder();
-        text.AppendLine($"**{Summary(overall)}**");
+        text.AppendLine($"**{Summary(overall, since)}**");
         text.AppendLine();
         text.AppendLine("| Member | File | Untaken | Covered | Total | % |");
         text.AppendLine("|---|---|---:|---:|---:|---:|");
@@ -185,10 +245,12 @@ public static class ReportFormatter
         return text.ToString();
     }
 
-    private static string MethodsJson(IReadOnlyList<MethodGap> rows, BranchCoverage overall) =>
+    private static string MethodsJson(IReadOnlyList<MethodGap> rows, BranchCoverage overall, string? since, object? baseline) =>
         JsonSerializer.Serialize(
             new
             {
+                since,
+                baseline,
                 overall = new { covered = overall.Covered, total = overall.Total, percentage = Math.Round(overall.Percentage, 1) },
                 members = rows.Select(r => new
                 {
