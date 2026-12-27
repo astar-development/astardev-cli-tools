@@ -159,6 +159,31 @@ public class SinceShould
     }
 
     [Fact]
+    public async Task never_run_a_git_planted_in_the_current_folder()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The planted git is a shell script.");
+        }
+
+        var dir = await Repository();
+        var planted = Path.Combine(dir, "git");
+        await Write(dir, "git", "#!/bin/sh\ntouch planted-git-ran\n");
+        File.SetUnixFileMode(planted, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var report = await Report(TempDir(), ("Foo", 2, 0, 2));
+
+        // A separate process, because the current folder is shared by every test in this one.
+        var start = new ProcessStartInfo("dotnet", [Path.Combine(AppContext.BaseDirectory, "AStarDev.BranchGap.Cli.dll"), report, "--source-root", dir, "--since", "main"]) { WorkingDirectory = dir, RedirectStandardError = true, RedirectStandardOutput = true };
+        using var process = Process.Start(start)!;
+        await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+        var error = await process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+
+        File.Exists(Path.Combine(dir, "planted-git-ran")).ShouldBe(false);
+        error.ShouldContain("No branch lines changed since main.");
+    }
+
+    [Fact]
     public async Task still_refuse_a_gate_when_the_report_itself_has_no_branch_data()
     {
         var dir = await Repository();

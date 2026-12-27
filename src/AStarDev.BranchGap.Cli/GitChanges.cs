@@ -81,9 +81,21 @@ internal static partial class GitChanges
     [GeneratedRegex(@"^@@ -[0-9]+(,(?<removed>[0-9]+))? \+(?<first>[0-9]+)(,(?<added>[0-9]+))? @@")]
     private static partial Regex Hunk();
 
+    // Process.Start would also look in the current folder, where a repository could plant its own "git"; only absolute PATH entries are trusted.
+    private static string FindGit()
+    {
+        var name = OperatingSystem.IsWindows() ? "git.exe" : "git";
+        return (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Where(Path.IsPathFullyQualified)
+            .Select(folder => Path.Combine(folder, name))
+            .FirstOrDefault(File.Exists)
+            ?? throw new InputException("--since needs git, which was not found on the PATH.");
+    }
+
     private static async Task<string> Git(string directory, CancellationToken cancellationToken, params string[] arguments)
     {
-        var start = new ProcessStartInfo("git", ["-C", directory, .. arguments])
+        var start = new ProcessStartInfo(FindGit(), ["-C", directory, .. arguments])
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
