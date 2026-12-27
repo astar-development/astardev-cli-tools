@@ -29,7 +29,9 @@ public static class BranchGapCommand
         var sourceRoot = new Option<DirectoryInfo?>("--source-root") { Description = "Folder holding the sources named in the report. Shows which construct each untaken branch is. Sources must match the revision the report was built from." };
         var level = new Option<ReportLevel>("--level") { Description = "Rank classes (default) or members. Members need --source-root.", DefaultValueFactory = _ => ReportLevel.Class };
 
-        var root = new RootCommand("Lists the classes with the most untaken branches.") { reports, top, exclude, format, failUnder, sourceRoot, level };
+        var since = new Option<string?>("--since") { Description = "Report and gate only lines added or changed since the merge base with this git ref. Needs --source-root inside a git repository." };
+
+        var root = new RootCommand("Lists the classes with the most untaken branches.") { reports, top, exclude, format, failUnder, sourceRoot, level, since };
         root.SetAction(async (parse, cancellationToken) =>
         {
             var requested = parse.GetValue(reports)!;
@@ -58,6 +60,13 @@ public static class BranchGapCommand
                     return BadInput;
                 }
 
+                var sinceRef = parse.GetValue(since);
+                if (sinceRef is not null && source is null)
+                {
+                    await error.WriteLineAsync("--since needs --source-root.");
+                    return BadInput;
+                }
+
                 var ranked = await new AnalyseCoverageUseCase(provider ?? new CoberturaCoverageProvider())
                     .ExecuteAsync(paths, [.. config.Exclude ?? [], .. parse.GetValue(exclude)!], cancellationToken);
                 if (source is not null && !BranchSiteService.HasSources(ranked.Classes, source.FullName))
@@ -66,11 +75,17 @@ public static class BranchGapCommand
                     return BadInput;
                 }
 
+                var noBranchData = ranked.Overall.Total == 0;
+                if (sinceRef is not null)
+                {
+                    ranked = (await GitChanges.LoadAsync(source!.FullName, sinceRef, cancellationToken)).Filter(ranked, source.FullName);
+                }
+
                 var siteService = new BranchSiteService(locator ?? new RoslynBranchSiteLocator());
                 if (parse.GetValue(level) == ReportLevel.Method)
                 {
                     var members = siteService.RankMethods(ranked.Classes, source!.FullName);
-                    await output.WriteAsync(ReportFormatter.FormatMethods(parse.GetValue(format), [.. members.Take(parse.GetValue(top))], ranked.Overall));
+                    await output.WriteAsync(ReportFormatter.FormatMethods(parse.GetValue(format), [.. members.Take(parse.GetValue(top))], ranked.Overall, sinceRef));
                 }
                 else
                 {
@@ -78,14 +93,20 @@ public static class BranchGapCommand
                     var sites = source is null
                         ? null
                         : shown.GroupBy(c => c.FullyQualifiedName).ToDictionary(g => g.Key, g => (IReadOnlyList<BranchSite>)[.. g.SelectMany(c => siteService.SitesFor(c, source.FullName)).Where(s => s.Uncovered > 0).OrderBy(s => s.Line)]);
-                    await output.WriteAsync(ReportFormatter.Format(parse.GetValue(format), shown, ranked.Overall, sites));
+                    await output.WriteAsync(ReportFormatter.Format(parse.GetValue(format), shown, ranked.Overall, sites, sinceRef));
                 }
 
                 var threshold = parse.GetValue(failUnder) ?? config.FailUnder;
-                if (ranked.Overall.Total == 0)
+                if (noBranchData)
                 {
                     await error.WriteLineAsync("No branch data found in the report(s)" + (threshold is null ? "." : "; cannot apply --fail-under."));
                     return threshold is null ? Success : BadInput;
+                }
+
+                if (ranked.Overall.Total == 0)
+                {
+                    await error.WriteLineAsync($"No branch lines changed since {sinceRef}.");
+                    return Success;
                 }
 
                 if (threshold is not null && ranked.Overall.Percentage < threshold)

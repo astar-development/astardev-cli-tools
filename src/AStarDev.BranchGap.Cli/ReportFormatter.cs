@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Globalization;
 using AStarDev.BranchGap.Core.Models;
 
@@ -20,31 +21,32 @@ public enum ReportLevel
 
 public static class ReportFormatter
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> NoSites = new Dictionary<string, IReadOnlyList<BranchSite>>();
 
     /// <param name="sites">Untaken branch sites per class name; empty when no source root was given.</param>
-    public static string Format(OutputFormat format, IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>>? sites = null)
+    /// <param name="since">The git ref when the figures cover only lines changed since it.</param>
+    public static string Format(OutputFormat format, IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>>? sites = null, string? since = null)
     {
         sites ??= NoSites;
         return format switch
         {
-            OutputFormat.Json => Json(rows, overall, sites),
-            OutputFormat.Markdown => Markdown(rows, overall, sites),
-            _ => Table(rows, overall, sites),
+            OutputFormat.Json => Json(rows, overall, sites, since),
+            OutputFormat.Markdown => Markdown(rows, overall, sites, since),
+            _ => Table(rows, overall, sites, since),
         };
     }
 
-    public static string FormatMethods(OutputFormat format, IReadOnlyList<MethodGap> rows, BranchCoverage overall) => format switch
+    public static string FormatMethods(OutputFormat format, IReadOnlyList<MethodGap> rows, BranchCoverage overall, string? since = null) => format switch
     {
-        OutputFormat.Json => MethodsJson(rows, overall),
-        OutputFormat.Markdown => MethodsMarkdown(rows, overall),
-        _ => MethodsTable(rows, overall),
+        OutputFormat.Json => MethodsJson(rows, overall, since),
+        OutputFormat.Markdown => MethodsMarkdown(rows, overall, since),
+        _ => MethodsTable(rows, overall, since),
     };
 
-    private static string Summary(BranchCoverage overall) =>
-        $"Overall branch coverage: {overall.Percentage:0.0}% ({overall.Covered}/{overall.Total})";
+    private static string Summary(BranchCoverage overall, string? since) =>
+        $"{(since is null ? "Overall branch coverage" : $"Branch coverage of lines changed since {since}")}: {overall.Percentage:0.0}% ({overall.Covered}/{overall.Total})";
 
     private static string SiteLine(BranchSite s) =>
         $"line {s.Line}: {s.Construct}, {s.Uncovered} of {s.Total} untaken: {s.Code}";
@@ -69,10 +71,10 @@ public static class ReportFormatter
 
     private static string Cell(string text) => text.Replace("|", "\\|", StringComparison.Ordinal);
 
-    private static string Table(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites)
+    private static string Table(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites, string? since)
     {
         var text = new StringBuilder();
-        text.AppendLine(Summary(overall));
+        text.AppendLine(Summary(overall, since));
         text.AppendLine($"Top {rows.Count} classes by most untaken branches:");
 
         var untakenWidth = Math.Max("Untaken".Length, rows.Count == 0 ? 0 : rows.Max(r => r.BranchCoverage.Uncovered.ToString(CultureInfo.InvariantCulture).Length));
@@ -101,10 +103,10 @@ public static class ReportFormatter
     private static string PadLeft(string text, int width) =>
         text.PadLeft(width);
 
-    private static string Markdown(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites)
+    private static string Markdown(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites, string? since)
     {
         var text = new StringBuilder();
-        text.AppendLine($"**{Summary(overall)}**");
+        text.AppendLine($"**{Summary(overall, since)}**");
         text.AppendLine();
         text.AppendLine("| Class | Untaken | Covered | Total | % |");
         text.AppendLine("|---|---:|---:|---:|---:|");
@@ -128,10 +130,11 @@ public static class ReportFormatter
 
     private static object ToJson(BranchSite s) => new { member = s.Member, line = s.Line, construct = s.Construct, untaken = s.Uncovered, total = s.Total, code = s.Code };
 
-    private static string Json(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites) =>
+    private static string Json(IReadOnlyList<CoverageClass> rows, BranchCoverage overall, IReadOnlyDictionary<string, IReadOnlyList<BranchSite>> sites, string? since) =>
         JsonSerializer.Serialize(
             new
             {
+                since,
                 overall = new { covered = overall.Covered, total = overall.Total, percentage = Math.Round(overall.Percentage, 1) },
                 classes = rows.Select(r => new
                 {
@@ -147,10 +150,10 @@ public static class ReportFormatter
             },
             JsonOptions) + Environment.NewLine;
 
-    private static string MethodsTable(IReadOnlyList<MethodGap> rows, BranchCoverage overall)
+    private static string MethodsTable(IReadOnlyList<MethodGap> rows, BranchCoverage overall, string? since)
     {
         var text = new StringBuilder();
-        text.AppendLine(Summary(overall));
+        text.AppendLine(Summary(overall, since));
         text.AppendLine($"Top {rows.Count} members by most untaken branches:");
 
         var untakenWidth = Math.Max("Untaken".Length, rows.Count == 0 ? 0 : rows.Max(r => r.Coverage.Uncovered.ToString(CultureInfo.InvariantCulture).Length));
@@ -170,10 +173,10 @@ public static class ReportFormatter
         return text.ToString();
     }
 
-    private static string MethodsMarkdown(IReadOnlyList<MethodGap> rows, BranchCoverage overall)
+    private static string MethodsMarkdown(IReadOnlyList<MethodGap> rows, BranchCoverage overall, string? since)
     {
         var text = new StringBuilder();
-        text.AppendLine($"**{Summary(overall)}**");
+        text.AppendLine($"**{Summary(overall, since)}**");
         text.AppendLine();
         text.AppendLine("| Member | File | Untaken | Covered | Total | % |");
         text.AppendLine("|---|---|---:|---:|---:|---:|");
@@ -185,10 +188,11 @@ public static class ReportFormatter
         return text.ToString();
     }
 
-    private static string MethodsJson(IReadOnlyList<MethodGap> rows, BranchCoverage overall) =>
+    private static string MethodsJson(IReadOnlyList<MethodGap> rows, BranchCoverage overall, string? since) =>
         JsonSerializer.Serialize(
             new
             {
+                since,
                 overall = new { covered = overall.Covered, total = overall.Total, percentage = Math.Round(overall.Percentage, 1) },
                 members = rows.Select(r => new
                 {
