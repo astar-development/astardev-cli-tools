@@ -14,7 +14,8 @@ public static class BranchGapCommand
     public const int BelowThreshold = 1;
     public const int BadInput = 2;
 
-    public static RootCommand Build(TextWriter output, TextWriter error, ICoverageProvider? provider = null, IBranchSiteLocator? locator = null)
+    /// <param name="directory">Where <c>branchgap.json</c> is looked for; the current directory when omitted.</param>
+    public static RootCommand Build(TextWriter output, TextWriter error, ICoverageProvider? provider = null, IBranchSiteLocator? locator = null, string? directory = null)
     {
         var reports = new Argument<string[]>("reports") { Description = "Cobertura XML report(s); several are merged.", Arity = ArgumentArity.OneOrMore };
         var top = new Option<int>("--top", "-n") { Description = "How many classes to list.", DefaultValueFactory = _ => 10 };
@@ -40,23 +41,25 @@ public static class BranchGapCommand
             }
 
             var paths = ReportPaths.Expand(requested);
-            var source = parse.GetValue(sourceRoot);
-            if (source is { Exists: false })
-            {
-                await error.WriteLineAsync($"Source root not found: {source.FullName}");
-                return BadInput;
-            }
-
-            if (parse.GetValue(level) == ReportLevel.Method && source is null)
-            {
-                await error.WriteLineAsync("--level method needs --source-root.");
-                return BadInput;
-            }
 
             try
             {
+                var config = BranchGapConfig.Load(directory ?? Directory.GetCurrentDirectory());
+                var source = parse.GetValue(sourceRoot) ?? (config.SourceRoot is null ? null : new DirectoryInfo(config.SourceRoot));
+                if (source is { Exists: false })
+                {
+                    await error.WriteLineAsync($"Source root not found: {source.FullName}");
+                    return BadInput;
+                }
+
+                if (parse.GetValue(level) == ReportLevel.Method && source is null)
+                {
+                    await error.WriteLineAsync("--level method needs --source-root.");
+                    return BadInput;
+                }
+
                 var ranked = await new AnalyseCoverageUseCase(provider ?? new CoberturaCoverageProvider())
-                    .ExecuteAsync(paths, parse.GetValue(exclude)!, cancellationToken);
+                    .ExecuteAsync(paths, [.. config.Exclude ?? [], .. parse.GetValue(exclude)!], cancellationToken);
                 if (source is not null && !BranchSiteService.HasSources(ranked.Classes, source.FullName))
                 {
                     await error.WriteLineAsync($"None of the source files named in the report(s) were found under {source.FullName}.");
@@ -78,7 +81,7 @@ public static class BranchGapCommand
                     await output.WriteAsync(ReportFormatter.Format(parse.GetValue(format), shown, ranked.Overall, sites));
                 }
 
-                var threshold = parse.GetValue(failUnder);
+                var threshold = parse.GetValue(failUnder) ?? config.FailUnder;
                 if (ranked.Overall.Total == 0)
                 {
                     await error.WriteLineAsync("No branch data found in the report(s)" + (threshold is null ? "." : "; cannot apply --fail-under."));
@@ -92,6 +95,11 @@ public static class BranchGapCommand
                 }
 
                 return Success;
+            }
+            catch (InputException ex)
+            {
+                await error.WriteLineAsync(ex.Message);
+                return BadInput;
             }
             catch (XmlException ex)
             {

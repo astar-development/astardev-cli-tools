@@ -40,6 +40,20 @@ branchgap "../astar-dev-mono/TestResults/**/*.cobertura.xml"     # reports from 
 
 Exit codes: `0` ok, `1` below `--fail-under`, `2` bad input (missing report/source root, invalid or non-Cobertura XML, none of the reported sources under `--source-root`, no branch data for `--fail-under`), other non-zero for argument errors.
 
+### Shared settings: `branchgap.json`
+
+Options that are the same on every run can live in a `branchgap.json` in the folder you run the tool from:
+
+```json
+{
+  "exclude": ["CompiledAvaloniaXaml.*", "*.Migrations.*"],
+  "failUnder": 80,
+  "sourceRoot": "."
+}
+```
+
+Every key is optional. Command-line options win, except `--exclude`, which adds to the list. `sourceRoot` is relative to the file. Invalid JSON, unknown keys and invalid values exit `2`.
+
 ### CI example
 
 ```yaml
