@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 using AStarDev.BranchGap.Core;
 using AStarDev.BranchGap.Core.Abstractions;
@@ -11,6 +12,11 @@ public sealed partial class CoberturaCoverageProvider : ICoverageProvider
     public Task<CoverageAnalysis> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
         var document = XDocument.Load(path);
+        if (document.Root!.Name.LocalName != "coverage")
+        {
+            throw new XmlException($"{path} is not Cobertura (its root element is <{document.Root.Name.LocalName}>, not <coverage>).");
+        }
+
         var classes = document
             .Descendants("class")
             .Select(ToCoverageClass)
@@ -31,23 +37,8 @@ public sealed partial class CoberturaCoverageProvider : ICoverageProvider
             BranchLines: lines);
     }
 
-    /// <summary>Rolls nested and compiler-generated types (<c>Foo/Bar</c>, <c>Foo.&lt;&gt;c</c>, <c>Foo.&lt;M&gt;d__1</c>) up into the declaring type; names with no declaring type (<c>&lt;Module&gt;</c>) become empty.</summary>
-    internal static string ParentTypeName(string name)
-    {
-        var slash = name.IndexOf('/', StringComparison.Ordinal);
-        if (slash >= 0)
-        {
-            return name[..slash];
-        }
-
-        var generated = name.IndexOf(".<", StringComparison.Ordinal);
-        if (generated >= 0)
-        {
-            return name[..generated];
-        }
-
-        return name.StartsWith('<') ? string.Empty : name;
-    }
+    /// <summary>Rolls nested and compiler-generated types (<c>Foo/Bar</c>, <c>Foo.&lt;&gt;c</c>, <c>Foo.&lt;M&gt;d__1</c>) up into the declaring type and drops type arguments (<c>Foo&lt;T&gt;</c>), so types that differ only in arity share one entry; names with no declaring type (<c>&lt;Module&gt;</c>) become empty.</summary>
+    internal static string ParentTypeName(string name) => name.Split('/', '<')[0].TrimEnd('.');
 
     private static List<BranchLine> GetBranchLines(XElement classElement, string sourceFile) =>
         [.. classElement

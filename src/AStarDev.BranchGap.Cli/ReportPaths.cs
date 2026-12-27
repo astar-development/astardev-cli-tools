@@ -67,6 +67,17 @@ public static class ReportPaths
             }
         }
 
+        // Directory listings never contain "." or "..", so step into them directly.
+        if (!last && segment is ("." or ".."))
+        {
+            foreach (var found in Walk(Path.Combine(directory, segment), segments, index + 1))
+            {
+                yield return found;
+            }
+
+            yield break;
+        }
+
         if (last)
         {
             foreach (var file in Directory.EnumerateFiles(directory, "*", Plain).Where(f => GlobMatcher.IsMatch(segment, Path.GetFileName(f))))

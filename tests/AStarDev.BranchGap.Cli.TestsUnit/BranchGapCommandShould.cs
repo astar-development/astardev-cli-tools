@@ -283,6 +283,41 @@ public class BranchGapCommandShould
     }
 
     [Fact]
+    public async Task warn_when_the_reports_hold_no_branch_data()
+    {
+        var dir = await TempDir(("empty.xml", "<coverage><packages /></coverage>"));
+
+        var (exit, _, error) = await Run(Path.Combine(dir, "empty.xml"));
+
+        exit.ShouldBe(BranchGapCommand.Success);
+        error.ShouldContain("No branch data found");
+    }
+
+    [Fact]
+    public async Task fail_with_bad_input_when_the_xml_is_not_a_coverage_report()
+    {
+        var dir = await TempDir(("page.xml", "<html />"));
+
+        var (exit, output, error) = await Run(Path.Combine(dir, "page.xml"));
+
+        exit.ShouldBe(BranchGapCommand.BadInput);
+        output.ShouldBe(string.Empty);
+        error.ShouldContain("page.xml");
+    }
+
+    [Theory]
+    [InlineData("class")]
+    [InlineData("method")]
+    public async Task fail_when_no_reported_source_is_under_the_source_root(string level)
+    {
+        var (exit, output, error) = await Run(await HalfCovered(), "--source-root", await TempDir(), "--level", level);
+
+        exit.ShouldBe(BranchGapCommand.BadInput);
+        output.ShouldBe(string.Empty);
+        error.ShouldContain("None of the source files");
+    }
+
+    [Fact]
     public async Task reject_a_nan_fail_under()
     {
         var (exit, _, _) = await Run(await HalfCovered(), "--fail-under", "NaN");
@@ -308,6 +343,21 @@ public class BranchGapCommandShould
         output.ShouldContain("One");
         output.ShouldContain("Two");
         output.ShouldNotContain("Other");
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    public async Task follow_dot_segments_in_a_wildcard_path(string segment)
+    {
+        var dir = await TempDir(("r.xml", Cobertura("Foo", """<line number="1" branch="True" condition-coverage="50% (1/2)" />""")));
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        var start = segment == ".." ? Path.Combine(dir, "sub") : dir;
+
+        var (exit, output, _) = await Run(Path.Combine(start, segment, "**", "*.xml"));
+
+        exit.ShouldBe(BranchGapCommand.Success);
+        output.ShouldContain("Foo");
     }
 
     [Fact]

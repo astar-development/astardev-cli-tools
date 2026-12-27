@@ -57,6 +57,12 @@ public static class BranchGapCommand
             {
                 var ranked = await new AnalyseCoverageUseCase(provider ?? new CoberturaCoverageProvider())
                     .ExecuteAsync(paths, parse.GetValue(exclude)!, cancellationToken);
+                if (source is not null && !BranchSiteService.HasSources(ranked.Classes, source.FullName))
+                {
+                    await error.WriteLineAsync($"None of the source files named in the report(s) were found under {source.FullName}.");
+                    return BadInput;
+                }
+
                 var siteService = new BranchSiteService(locator ?? new RoslynBranchSiteLocator());
                 if (parse.GetValue(level) == ReportLevel.Method)
                 {
@@ -73,10 +79,10 @@ public static class BranchGapCommand
                 }
 
                 var threshold = parse.GetValue(failUnder);
-                if (threshold is not null && ranked.Overall.Total == 0)
+                if (ranked.Overall.Total == 0)
                 {
-                    await error.WriteLineAsync("No branch data found in the report(s); cannot apply --fail-under.");
-                    return BadInput;
+                    await error.WriteLineAsync("No branch data found in the report(s)" + (threshold is null ? "." : "; cannot apply --fail-under."));
+                    return threshold is null ? Success : BadInput;
                 }
 
                 if (threshold is not null && ranked.Overall.Percentage < threshold)
