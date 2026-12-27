@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 using AStarDev.BranchGap.Core;
 using AStarDev.BranchGap.Core.Abstractions;
@@ -11,6 +12,11 @@ public sealed partial class CoberturaCoverageProvider : ICoverageProvider
     public Task<CoverageAnalysis> LoadAsync(string path, CancellationToken cancellationToken = default)
     {
         var document = XDocument.Load(path);
+        if (document.Root!.Name.LocalName != "coverage")
+        {
+            throw new XmlException($"{path} is not Cobertura (its root element is <{document.Root.Name.LocalName}>, not <coverage>).");
+        }
+
         var classes = document
             .Descendants("class")
             .Select(ToCoverageClass)

@@ -38,7 +38,7 @@ branchgap "../astar-dev-mono/TestResults/**/*.cobertura.xml"     # reports from 
 | `--source-root <dir>` | Folder with the sources named in the report. Paths from another machine are matched by their tail. Adds the member, construct and code line of each untaken branch (Roslyn). The sources must be the revision the report was built from, or lines will not line up. |
 | `--level class\|method` | Rank classes (default) or members; `method` needs `--source-root`. |
 
-Exit codes: `0` ok, `1` below `--fail-under`, `2` bad input (missing report/source root, invalid XML), other non-zero for argument errors.
+Exit codes: `0` ok, `1` below `--fail-under`, `2` bad input (missing report/source root, invalid or non-Cobertura XML, none of the reported sources under `--source-root`, no branch data for `--fail-under`), other non-zero for argument errors.
 
 ### CI example
 
@@ -49,7 +49,7 @@ Exit codes: `0` ok, `1` below `--fail-under`, `2` bad input (missing report/sour
 
 ## How it ranks
 
-Classes are ranked by **number of untaken branches** (a 0/2 class should not outrank a 200/400 one), lowest percentage breaking ties. Classes with no branches, compiler-generated types, framework types (`Microsoft.*`, `System.*`), and common third-party types (for example `Newtonsoft.*`, `Dapper.*`, `Npgsql.*`, `Serilog.*`, `StackExchange.*`, and `Xunit.*`) are dropped; nested and generated types (`Foo/<Bar>d__1`, `Foo.<>c`) count towards the type that declares them. Type arguments are dropped, so `Repo`, `Repo<T>` and `Repo<T, U>` share one `Repo` row.
+Classes are ranked by **number of untaken branches** (a 0/2 class should not outrank a 200/400 one), lowest percentage breaking ties. Classes with no branches, compiler-generated types, framework types (`Microsoft.*`, `System.*`), and common third-party types (for example `Newtonsoft.*`, `Dapper.*`, `Npgsql.*`, `Serilog.*`, `StackExchange.*`, and `Xunit.*`) are dropped; nested and generated types (`Foo.Bar`, `Foo/<Bar>d__1`, `Foo.<>c`) count towards the outermost type that declares them. The exception is a declaring type with no code of its own: it is not in the report, so its nested types are listed separately. Type arguments are dropped, so `Repo`, `Repo<T>` and `Repo<T, U>` share one `Repo` row.
 
 When reports are merged, a branch line takes the best covered count seen in any report. Cobertura only says "n of m" per line, not *which* branch, so the merged figure can under-report the true union.
 

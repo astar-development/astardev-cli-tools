@@ -35,6 +35,24 @@ public class CoverageMergerShould
     }
 
     [Fact]
+    public void count_dotted_nested_types_towards_the_outermost_declaring_type()
+    {
+        var merged = CoverageMerger.Merge([Make("N.Foo.Inner.Deep", new BranchLine(9, 0, 2)), Make("N.Foo", new BranchLine(1, 1, 2)), Make("N.Foo.Inner", new BranchLine(5, 1, 2)), Make("N.FooBar", new BranchLine(1, 0, 2))]);
+
+        merged.Classes.Select(c => c.FullyQualifiedName).ShouldBe(["N.Foo", "N.FooBar"]);
+        merged.Classes[0].BranchCoverage.ShouldBe(new BranchCoverage(2, 6));
+        merged.Classes[0].SourceFile.ShouldBe("N.Foo.cs");
+    }
+
+    [Fact]
+    public void keep_a_type_whose_namespace_matches_a_type_in_another_assembly()
+    {
+        var merged = CoverageMerger.Merge([Make("N.Foo", new BranchLine(1, 0, 2)), Make("N.Foo.Bar", new BranchLine(1, 0, 2)) with { AssemblyName = "Other" }]);
+
+        merged.Classes.Select(c => c.FullyQualifiedName).ShouldBe(["N.Foo", "N.Foo.Bar"]);
+    }
+
+    [Fact]
     public void sum_totals_when_entries_carry_no_line_detail()
     {
         var merged = CoverageMerger.Merge([new CoverageClass("Asm", "Foo", "Foo.cs", new BranchCoverage(1, 2)), new CoverageClass("Asm", "Foo", "Foo.cs", new BranchCoverage(2, 4))]);

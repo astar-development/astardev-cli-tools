@@ -20,6 +20,13 @@ public sealed class BranchSiteService(IBranchSiteLocator locator)
         return sites;
     }
 
+    /// <summary>False when the classes name source files and not one of them is under <paramref name="sourceRoot"/>.</summary>
+    public static bool HasSources(IEnumerable<CoverageClass> classes, string sourceRoot)
+    {
+        var files = classes.SelectMany(c => c.BranchLines).Select(l => l.SourceFile).Distinct().ToList();
+        return files.Count == 0 || files.Any(f => SourceFileResolver.Resolve(f, sourceRoot) is not null);
+    }
+
     /// <summary>Ranks members, across all the given classes, by untaken branches.</summary>
     public IReadOnlyList<MethodGap> RankMethods(IEnumerable<CoverageClass> classes, string sourceRoot) =>
         [.. classes

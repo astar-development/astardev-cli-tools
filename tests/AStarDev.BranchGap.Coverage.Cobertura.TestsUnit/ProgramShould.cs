@@ -30,7 +30,7 @@ public class ProgramShould
     {
         var analysis = await provider.LoadAsync(TestFile.GetPath("RealCoverage.xml"), TestContext.Current.CancellationToken);
 
-        analysis.Classes.Count.ShouldBe(703);
+        analysis.Classes.Count.ShouldBe(638);
 
         analysis.Classes[0].FullyQualifiedName.ShouldBe("AStarDev.CloudSync.Classification.ClassificationCandidate");
         analysis.Classes[0].AssemblyName.ShouldBe("AStarDev.CloudSync.Classification");
@@ -86,9 +86,9 @@ public class ProgramShould
 
         var sut = analysis.Classes.Where(f => f.BranchCoverage.Percentage != 100 && f.BranchCoverage.Percentage != 0);
 
-        sut.Sum(s=>s.BranchCoverage.Covered).ShouldBe(2133);
-        sut.Sum(s=>s.BranchCoverage.Total).ShouldBe(2625);
-        sut.Average(s=>s.BranchCoverage.Percentage).ShouldBe(77.43671446694573, 1e-9);
+        sut.Sum(s=>s.BranchCoverage.Covered).ShouldBe(2147);
+        sut.Sum(s=>s.BranchCoverage.Total).ShouldBe(2639);
+        sut.Average(s=>s.BranchCoverage.Percentage).ShouldBe(77.38028679471655, 1e-9);
     }
 
     [Fact]
@@ -108,9 +108,20 @@ public class ProgramShould
     {
         var analysis = await provider.LoadAsync(TestFile.GetPath("GenericClasses.xml"), TestContext.Current.CancellationToken);
 
-        analysis.Classes.Select(c => c.FullyQualifiedName).ShouldBe(["Glob", "My.Repo", "My.Repo.Inner"]);
-        analysis.Classes.Single(c => c.FullyQualifiedName == "My.Repo").BranchCoverage.ShouldBe(new BranchCoverage(4, 8));
-        CoverageRankingService.Rank(analysis.Classes).Count.ShouldBe(3);
+        analysis.Classes.Select(c => c.FullyQualifiedName).ShouldBe(["Glob", "My.Repo"]);
+        analysis.Classes.Single(c => c.FullyQualifiedName == "My.Repo").BranchCoverage.ShouldBe(new BranchCoverage(5, 10));
+        CoverageRankingService.Rank(analysis.Classes).Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task reject_xml_that_is_not_a_cobertura_report()
+    {
+        var path = Path.GetTempFileName();
+        await File.WriteAllTextAsync(path, "<html />", TestContext.Current.CancellationToken);
+
+        var error = await Assert.ThrowsAsync<System.Xml.XmlException>(() => provider.LoadAsync(path, TestContext.Current.CancellationToken));
+
+        error.Message.ShouldContain(path);
     }
 
     [Fact]
